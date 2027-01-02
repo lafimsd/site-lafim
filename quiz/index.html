@@ -3216,6 +3216,10 @@ let viewerReady = false;
 let pendingEstrutura = null;
 let viewerFallbackId = null;
 let timerWaitingForModel = false;
+// Atlas sob demanda: a estrutura da pergunta atual e se o visualizador
+// já avisou que ela está na tela (mensagem "estrutura-pronta").
+let estruturaAtual = null;
+let estruturaPronta = false;
 
 function pausarTimer() {
   if (timerId) { clearInterval(timerId); timerId = null; }
@@ -3264,12 +3268,26 @@ window.addEventListener("message", (e) => {
     // Se uma pergunta já está na tela esperando o modelo, o cronômetro começa agora.
     // Se o modelo chegou tarde (a pergunta já estava na tela), o cronômetro
     // recomeça do zero: o usuário só viu a estrutura agora.
-    if (relampagoMode && !answered && timerWaitingForModel) {
-      timerWaitingForModel = false;
-      iniciarTimer();
-    }
+    tentarIniciarTimer();
+  }
+  // Atlas sob demanda: o visualizador avisa quando a estrutura da pergunta
+  // está de fato na tela — o cronômetro só começa depois desse aviso, para
+  // o tempo não correr enquanto o sistema da pergunta ainda está baixando.
+  if (d.type === "estrutura-pronta" && d.id === estruturaAtual) {
+    estruturaPronta = true;
+    tentarIniciarTimer();
   }
 });
+
+// Atlas sob demanda: o cronômetro só começa com o visualizador pronto E
+// a estrutura da pergunta na tela. Sem isso, o tempo correria enquanto o
+// sistema da pergunta ainda estava baixando.
+function tentarIniciarTimer() {
+  if (viewerReady && relampagoMode && !answered && timerWaitingForModel && estruturaPronta) {
+    timerWaitingForModel = false;
+    iniciarTimer();
+  }
+}
 
 function pararTimer() {
   if (timerId) { clearInterval(timerId); timerId = null; }
@@ -3310,7 +3328,7 @@ function iniciarTimer() {
 // a segurança de 60 s só existe para o caso de o modelo falhar de vez.
 function aguardarModeloEIniciarTimer() {
   const timer = document.getElementById("timer");
-  if (viewerReady) { iniciarTimer(); return; }
+  if (viewerReady && estruturaPronta) { iniciarTimer(); return; }
   timerWaitingForModel = true;
   timer.classList.add("timer-waiting");
   document.getElementById("timerNum").textContent = "Carregando o modelo 3D…";
@@ -3335,6 +3353,8 @@ function fecharRelampago() {
   document.getElementById("atlasFrame").src = "about:blank";
   viewerReady = false;
   pendingEstrutura = null;
+  estruturaAtual = null;
+  estruturaPronta = false;
 }
 
 // Pacote 36 — o relâmpago usa o mesmo banco dos dois modos (banco com
@@ -3688,6 +3708,11 @@ function showQuestion() {
   });
 
   if (relampagoMode) {
+    // Atlas sob demanda: marca a estrutura da pergunta atual — o
+    // cronômetro só começa quando o visualizador avisar que ela está
+    // na tela ("estrutura-pronta").
+    estruturaAtual = q.estrutura;
+    estruturaPronta = false;
     mostrarEstrutura(q.estrutura);
     aguardarModeloEIniciarTimer();
   }
