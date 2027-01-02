@@ -35267,14 +35267,7 @@ void main() {
     buildSystemsUI();
     renderInfo();
     applyOpacity();
-    // Atlas sob demanda (2027-01-02): os sistemas que esta sessão vai
-    // carregar. No Atlas são os 11, um por vez; no quiz embutido, só o
-    // sistema da estrutura da pergunta (?estrutura=...).
-    const qpBoot = new URLSearchParams(location.search);
-    const estruturaBoot = qpBoot.get("estrutura");
-    const sistemaBoot = estruturaBoot ? systemOf(estruturaBoot) : null;
-    const systemsToLoad = EMBED && sistemaBoot ? [sistemaBoot] : ORDER;
-    const total = systemsToLoad.reduce((a, sk) => a + DATA2.files[sk].bytes, 0);
+    const total = Object.values(DATA2.files).reduce((a, f) => a + f.bytes, 0);
     const upd = () => {
       const got = Object.values(progress).reduce((a, b) => a + b, 0);
       const pct = Math.min(100, Math.round(got / total * 100));
@@ -35282,22 +35275,7 @@ void main() {
       $("#lpct").textContent = pct + " %";
     };
     let done = 0;
-    const systemPromises = {};
-    // Atlas sob demanda (2027-01-02): os arquivos models/*.js não entram
-    // mais como <script> no index.html — cada sistema é baixado só quando
-    // precisa. O modelo em si não muda: o arquivo é o mesmo de antes.
-    function loadModelScript(sk) {
-      if ((window.ANAT_MODELS || {})[sk]) return Promise.resolve();
-      return new Promise((ok, fail) => {
-        const sc = document.createElement("script");
-        sc.src = `models/${sk}.js`;
-        sc.onload = ok;
-        sc.onerror = () => fail(new Error("falta models/" + sk + ".js"));
-        document.head.appendChild(sc);
-      });
-    }
     async function fetchModel(sk) {
-      await loadModelScript(sk);
       const txt = (window.ANAT_MODELS || {})[sk];
       if (!txt) throw new Error("falta models/" + sk + ".js");
       const bin = Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
@@ -35305,58 +35283,32 @@ void main() {
       upd();
       return bin.buffer;
     }
-    // Carrega um sistema (baixa, decodifica e monta as malhas) e guarda a
-    // promessa: pedir o mesmo sistema duas vezes não baixa duas vezes.
-    // Um sistema que falha não trava os outros — o erro aparece no #err.
-    async function loadSystem(sk) {
-      if (systemPromises[sk]) return systemPromises[sk];
-      systemPromises[sk] = (async () => {
-        try {
-          const buf = await fetchModel(sk);
-          const gltf = await loader.parseAsync(buf, "");
-          gltf.scene.traverse((o) => {
-            if (!o.isMesh) return;
-            const id = PARTS[o.name] ? o.name : o.parent && PARTS[o.parent.name] ? o.parent.name : null;
-            if (!id) return;
-            const P = PARTS[id];
-            if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-            o.material = materialFor(sk, P.p.col);
-            o.userData.id = id;
-            P.mesh = o;
-            o.visible = isVisible(id);
-          });
-          root.add(gltf.scene);
-          progress[sk] = DATA2.files[sk].bytes;
-          upd();
-          done++;
-          $("#ltxt").textContent = t("systemReady", SYS[sk].n, done, systemsToLoad.length);
-        } catch (err) {
-          $("#err").hidden = false;
-          $("#err").textContent = t("errSystem", SYS[sk].n);
-          console.error(err);
-        }
-      })();
-      return systemPromises[sk];
-    }
-    // Sistema de uma estrutura: parte -> conceito (p.c é o índice no
-    // array de conceitos) -> s (a chave do sistema, ex.: "esq").
-    function systemOf(id) {
-      const P = PARTS[id];
-      if (!P) return null;
-      const c = BASE_CONC[P.p.c];
-      return c ? c.s : null;
-    }
-    if (EMBED && sistemaBoot) {
-      // Quiz embutido: só o sistema da estrutura da pergunta.
-      await loadSystem(sistemaBoot);
-    } else {
-      // Atlas: um sistema por vez, na ordem — a página responde entre um
-      // e outro em vez de travar montando os 11 ao mesmo tempo, e o corpo
-      // vai aparecendo na tela enquanto a barra de progresso sobe.
-      for (const sk of systemsToLoad) {
-        await loadSystem(sk);
+    await Promise.all(ORDER.map(async (sk) => {
+      try {
+        const buf = await fetchModel(sk);
+        const gltf = await loader.parseAsync(buf, "");
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const id = PARTS[o.name] ? o.name : o.parent && PARTS[o.parent.name] ? o.parent.name : null;
+          if (!id) return;
+          const P = PARTS[id];
+          if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+          o.material = materialFor(sk, P.p.col);
+          o.userData.id = id;
+          P.mesh = o;
+          o.visible = isVisible(id);
+        });
+        root.add(gltf.scene);
+        progress[sk] = DATA2.files[sk].bytes;
+        upd();
+        done++;
+        $("#ltxt").textContent = t("systemReady", SYS[sk].n, done, ORDER.length);
+      } catch (err) {
+        $("#err").hidden = false;
+        $("#err").textContent = t("errSystem", SYS[sk].n);
+        console.error(err);
       }
-    }
+    }));
     applyOpacity();
     $("#ltxt").textContent = t("modelDone");
     setTimeout(() => $("#loader").classList.add("done"), 700);
@@ -35378,32 +35330,12 @@ void main() {
     const estruturaInicial = qp.get("estrutura");
     if (estruturaInicial && PARTS[estruturaInicial] && PARTS[estruturaInicial].mesh) {
       select(estruturaInicial, null, true);
-      // Atlas sob demanda: avisa o quiz que ESTA estrutura está na tela
-      // (o quiz só começa o cronômetro de 15 s depois desse aviso).
-      try { window.parent.postMessage({ type: "estrutura-pronta", id: estruturaInicial }, "*"); } catch (err) {}
     }
-    // A última estrutura pedida: se o quiz avançar de pergunta enquanto
-    // um sistema ainda está baixando, a estrutura antiga não aparece.
-    let lastRequested = estruturaInicial;
     window.addEventListener("message", (e) => {
       const d = (e && e.data) || {};
-      if (d.type === "mostrar-estrutura" && d.id && PARTS[d.id]) {
-        lastRequested = d.id;
-        // Atlas sob demanda: se a estrutura é de um sistema ainda não
-        // carregado, baixa ele primeiro e só mostra depois.
-        const show = () => {
-          if (lastRequested !== d.id) return;
-          if (!PARTS[d.id].mesh) return;
-          select(d.id, null, true);
-          if (EMBED) { pararGiro(); controls.autoRotate = true; }
-          try { window.parent.postMessage({ type: "estrutura-pronta", id: d.id }, "*"); } catch (err) {}
-        };
-        if (PARTS[d.id].mesh) {
-          show();
-        } else {
-          const sk = systemOf(d.id);
-          if (sk) loadSystem(sk).then(show);
-        }
+      if (d.type === "mostrar-estrutura" && d.id && PARTS[d.id] && PARTS[d.id].mesh) {
+        select(d.id, null, true);
+        if (EMBED) { pararGiro(); controls.autoRotate = true; }
       }
     });
     try { window.parent.postMessage({ type: "atlas-pronto" }, "*"); } catch (err) {}
