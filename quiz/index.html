@@ -85,6 +85,11 @@ body {
    subir; nunca some com o menu mobile aberto. */
 .site-header-hidden { transform: translateY(-100%); }
 
+/* Pacote 40 — durante o jogo o cabeçalho some de vez (sem logo e sem
+   menu), para a pergunta aproveitar a tela toda; volta ao sair do jogo
+   ou ao ver o resultado. */
+body.quiz-playing .site-header { display: none; }
+
 @media (prefers-reduced-motion: no-preference) {
   .site-header { transition: transform .3s ease; }
 }
@@ -653,6 +658,37 @@ select:focus {
   margin-top: 20px;
 }
 
+/* Pacote 40 — o feedback vira um modal por cima do conteúdo: depois de
+   responder, a explicação e o botão de próxima pergunta aparecem sem
+   precisar rolar a página. */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 20, 15, .55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 200;
+}
+
+.modal-card {
+  background: white;
+  border-radius: 24px;
+  padding: 24px;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .35);
+}
+
+.modal-card .feedback { margin-top: 0; }
+
+.modal-card #nextButton { width: 100%; margin-top: 16px; }
+
+.modal-card .btn-danger { width: 100%; margin-top: 10px; }
+
 .result {
   text-align: center;
   padding: 35px 20px;
@@ -1132,8 +1168,15 @@ select:focus {
     <div class="game-info" id="scoreCounter">Acertos: 0</div>
   </div>
 
-  <div class="progress-track">
+  <div class="progress-track" id="progressTrack">
     <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <!-- Pacote 40 — no relâmpago, a barra de tempo fica aqui em cima, no
+  lugar da barra de perguntas; no clássico, a barra de perguntas continua. -->
+  <div class="timer hidden" id="timer">
+    <div class="timer-track"><div class="timer-bar" id="timerBar"></div></div>
+    <span class="timer-num" id="timerNum">15 s</span>
   </div>
 
   <!-- Pacote 34 — Desafio relâmpago: modelo 3D embutido + cronômetro. -->
@@ -1141,24 +1184,28 @@ select:focus {
     <iframe id="atlasFrame" title="Modelo 3D da estrutura" src="about:blank"></iframe>
   </div>
 
-  <div class="timer hidden" id="timer">
-    <div class="timer-track"><div class="timer-bar" id="timerBar"></div></div>
-    <span class="timer-num" id="timerNum">15 s</span>
-  </div>
-
   <div class="question-card">
     <span class="question-category" id="questionCategory">Anatomia</span>
     <h2 id="questionText"></h2>
     <div class="options" id="options"></div>
-    <div id="feedback" class="feedback hidden"></div>
   </div>
 
   <div class="game-actions">
     <button class="btn btn-danger" onclick="exitQuiz()">Sair do desafio</button>
-    <button class="btn btn-primary hidden" id="nextButton" onclick="nextQuestion()">Próxima pergunta</button>
   </div>
 
 </section>
+
+<!-- Pacote 40 — o feedback vira um modal por cima do conteúdo: depois de
+responder, a explicação e o botão de próxima pergunta aparecem sem precisar
+rolar a página. -->
+<div class="modal-overlay hidden" id="feedbackModal">
+  <div class="modal-card">
+    <div id="feedback" class="feedback"></div>
+    <button class="btn btn-primary" id="nextButton" onclick="nextQuestion()">Próxima pergunta</button>
+    <button class="btn btn-danger" onclick="exitQuiz()">Sair do desafio</button>
+  </div>
+</div>
 
 <section id="results" class="panel hidden">
   <div class="result">
@@ -3386,9 +3433,12 @@ function startRelampago() {
   document.getElementById("game").classList.remove("hidden");
   document.getElementById("relampagoViewer").classList.remove("hidden");
   document.getElementById("timer").classList.remove("hidden");
+  // Pacote 40 — durante o jogo o cabeçalho some; no relâmpago a barra
+  // de perguntas fica escondida e a barra de tempo ocupa o lugar dela.
+  document.body.classList.add("quiz-playing");
+  document.getElementById("progressTrack").classList.add("hidden");
 
   showQuestion();
-  requestAnimationFrame(() => scrollBelowHeader(document.getElementById("game")));
 }
 
 function shuffle(array) {
@@ -3567,14 +3617,6 @@ function updateAvailable() {
 document.getElementById("difficulty").addEventListener("change", updateAvailable);
 document.getElementById("relampagoDifficulty").addEventListener("change", updateRelampagoAvailable);
 
-// Rola a seção para baixo do cabeçalho fixo, para o topo do cartão
-// não ficar escondido atrás dele ao trocar de pergunta ou ao ver o resultado
-function scrollBelowHeader(el) {
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const y = el.getBoundingClientRect().top + window.scrollY - 88;
-  window.scrollTo({ top: y, behavior: reduceMotion ? "auto" : "smooth" });
-}
-
 function startQuiz() {
   fecharRelampago();
   let available = getAvailableQuestions();
@@ -3603,12 +3645,13 @@ function startQuiz() {
   // pergunta já abre no topo e não precisa rolar a página toda hora.
   document.getElementById("quizHero").classList.add("hidden");
   document.getElementById("game").classList.remove("hidden");
+  // Pacote 40 — durante o jogo o cabeçalho some e a barra de perguntas
+  // volta a aparecer (no relâmpago ela fica escondida, no lugar dela
+  // fica a barra de tempo).
+  document.body.classList.add("quiz-playing");
+  document.getElementById("progressTrack").classList.remove("hidden");
 
   showQuestion();
-  // Rola depois de montar a pergunta, com o layout já final: rolar antes
-  // calculava a posição com o cartão ainda vazio e a rolagem suave perdia
-  // para a mudança de altura quando as opções entravam.
-  requestAnimationFrame(() => scrollBelowHeader(document.getElementById("game")));
 }
 
 function showQuestion() {
@@ -3631,8 +3674,7 @@ function showQuestion() {
 
   document.getElementById("questionText").textContent = q.q;
 
-  document.getElementById("feedback").classList.add("hidden");
-  document.getElementById("nextButton").classList.add("hidden");
+  document.getElementById("feedbackModal").classList.add("hidden");
 
   const optionsContainer = document.getElementById("options");
   optionsContainer.innerHTML = "";
@@ -3738,7 +3780,6 @@ function answerQuestion(selected, timedOut) {
   }
 
   const feedback = document.getElementById("feedback");
-  feedback.classList.remove("hidden");
 
   feedback.innerHTML = `
     <strong>${timedOut ? "Tempo esgotado!" : (isCorrect ? "Resposta correta!" : "Não foi dessa vez.")}</strong>
@@ -3747,20 +3788,15 @@ function answerQuestion(selected, timedOut) {
     ${q.ref ? `<span class="reference">Referência: ${q.ref}</span>` : ""}
   `;
 
+  // Pacote 40 — o feedback aparece no modal por cima do conteúdo, sem
+  // precisar rolar a página.
+  document.getElementById("feedbackModal").classList.remove("hidden");
+
   document.getElementById("scoreCounter").textContent =
     `Acertos: ${score}`;
 
-  const nextButton = document.getElementById("nextButton");
-  nextButton.classList.remove("hidden");
-
   // Pacote 36 — a contagem de 5 s começa aqui e avança sozinha.
   iniciarContagem();
-
-  // Pacote 39 — depois de responder, a página desce sozinha até o
-  // feedback e o botão de próxima pergunta (com a contagem de 5 s),
-  // para não precisar rolar na mão. Vale para os dois modos, porque
-  // a resposta é a mesma função.
-  requestAnimationFrame(() => scrollBelowHeader(document.getElementById("feedback")));
 }
 
 function nextQuestion() {
@@ -3773,7 +3809,6 @@ function nextQuestion() {
     finishQuiz();
   } else {
     showQuestion();
-    scrollBelowHeader(document.getElementById("game"));
   }
 }
 
@@ -3784,7 +3819,8 @@ function finishQuiz() {
   document.getElementById("resultTitle").textContent =
     eraRelampago ? "Você completou o Desafio relâmpago!" : "Você chegou ao final!";
   fecharRelampago();
-  scrollBelowHeader(document.getElementById("results"));
+  // Pacote 40 — o cabeçalho volta no resultado.
+  document.body.classList.remove("quiz-playing");
 
   const total = quizQuestions.length;
   const wrong = total - score;
@@ -3819,12 +3855,19 @@ let exitArmed = false;
 let exitTimer = null;
 
 function exitQuiz() {
-  const btn = document.querySelector(".btn-danger");
+  // Pacote 40 — há dois botões "Sair do desafio" (um no jogo e um no
+  // modal do feedback): a confirmação vale para os dois ao mesmo tempo.
+  const btns = document.querySelectorAll(".btn-danger");
+  const setBtns = (text, confirming) => {
+    btns.forEach(btn => {
+      btn.classList.toggle("confirming", confirming);
+      btn.textContent = text;
+    });
+  };
 
   if (!exitArmed) {
     exitArmed = true;
-    btn.classList.add("confirming");
-    btn.textContent = "Sair mesmo? Clique para confirmar";
+    setBtns("Sair mesmo? Clique para confirmar", true);
     // Pacote 34 — no Desafio relâmpago o cronômetro pausa enquanto a
     // confirmação está armada: sem isso, o tempo estourava no meio da
     // decisão e a confirmação expirava antes do segundo clique.
@@ -3833,8 +3876,7 @@ function exitQuiz() {
     if (answered) pausarContagem();
     exitTimer = setTimeout(() => {
       exitArmed = false;
-      btn.classList.remove("confirming");
-      btn.textContent = "Sair do desafio";
+      setBtns("Sair do desafio", false);
       // Só retoma se o modelo já estava pronto: se ele ainda está
       // carregando, o cronômetro continua esperando por ele.
       if (relampagoMode && !answered && !timerWaitingForModel) retomarTimer();
@@ -3845,10 +3887,11 @@ function exitQuiz() {
 
   clearTimeout(exitTimer);
   exitArmed = false;
-  btn.classList.remove("confirming");
-  btn.textContent = "Sair do desafio";
+  setBtns("Sair do desafio", false);
   pararContagem();
   fecharRelampago();
+  // Pacote 40 — o cabeçalho volta ao sair do jogo.
+  document.body.classList.remove("quiz-playing");
   document.getElementById("game").classList.add("hidden");
   document.getElementById("results").classList.add("hidden");
   document.getElementById("quizHero").classList.remove("hidden");
@@ -3857,6 +3900,8 @@ function exitQuiz() {
 
 function backToSetup() {
   fecharRelampago();
+  // Pacote 40 — o cabeçalho volta ao voltar para a tela inicial do quiz.
+  document.body.classList.remove("quiz-playing");
   document.getElementById("results").classList.add("hidden");
   document.getElementById("quizHero").classList.remove("hidden");
   document.getElementById("setup").classList.remove("hidden");
